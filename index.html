@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Priorities</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, sans-serif;
+      background: #0f172a;
+      color: #f1f5f9;
+      padding: env(safe-area-inset-top, 32px) 20px 40px;
+      min-height: 100vh;
+    }
+
+    .date-label {
+      font-size: 11px;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: .12em;
+      margin-bottom: 5px;
+      margin-top: 8px;
+    }
+
+    h1 {
+      font-size: 28px;
+      font-weight: 700;
+      color: #f8fafc;
+      margin-bottom: 22px;
+      letter-spacing: -.02em;
+    }
+
+    .chips {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 30px;
+      flex-wrap: wrap;
+    }
+
+    .chip {
+      background: #1e293b;
+      border-radius: 12px;
+      padding: 11px 16px;
+      min-width: 82px;
+      text-align: center;
+      flex: 1;
+      max-width: 130px;
+    }
+
+    .chip-label {
+      font-size: 10px;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      margin-bottom: 4px;
+    }
+
+    .chip-val {
+      font-size: 20px;
+      font-weight: 600;
+      color: #f1f5f9;
+    }
+
+    .chip-val.good { color: #34d399; }
+    .chip-val.mid  { color: #fbbf24; }
+    .chip-val.low  { color: #f87171; }
+
+    .section-label {
+      font-size: 11px;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: .12em;
+      margin-bottom: 12px;
+    }
+
+    .priority {
+      background: #1e293b;
+      border-radius: 14px;
+      padding: 16px 18px;
+      margin-bottom: 10px;
+      border-left: 3px solid #f59e0b;
+      transition: opacity .2s;
+    }
+
+    .priority.empty-card {
+      border-left-color: #334155;
+      opacity: .5;
+    }
+
+    .priority-num {
+      font-size: 10px;
+      color: #f59e0b;
+      text-transform: uppercase;
+      letter-spacing: .12em;
+      margin-bottom: 6px;
+    }
+
+    .priority.empty-card .priority-num {
+      color: #475569;
+    }
+
+    .priority-text {
+      font-size: 16px;
+      font-weight: 500;
+      line-height: 1.45;
+      color: #e2e8f0;
+    }
+
+    .priority-text.empty {
+      color: #475569;
+      font-style: italic;
+      font-weight: 400;
+    }
+
+    .footer {
+      margin-top: 28px;
+      font-size: 11px;
+      color: #334155;
+      text-align: center;
+      line-height: 1.6;
+    }
+
+    .footer a {
+      color: #475569;
+      text-decoration: none;
+    }
+
+    .loading-state {
+      margin-top: 60px;
+      text-align: center;
+      color: #334155;
+      font-size: 14px;
+    }
+
+    .loading-spinner {
+      width: 24px;
+      height: 24px;
+      border: 2px solid #1e293b;
+      border-top-color: #f59e0b;
+      border-radius: 50%;
+      animation: spin .8s linear infinite;
+      margin: 0 auto 12px;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .error-state {
+      margin-top: 20px;
+      background: #1e293b;
+      border-radius: 14px;
+      padding: 16px 18px;
+      border-left: 3px solid #ef4444;
+    }
+
+    .error-title {
+      color: #ef4444;
+      font-size: 14px;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+
+    .error-detail {
+      color: #64748b;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .stale-notice {
+      display: inline-block;
+      background: #292524;
+      color: #a16207;
+      font-size: 10px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      margin-left: 8px;
+      vertical-align: middle;
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div class="date-label">Today's focus</div>
+    <div class="loading-state">
+      <div class="loading-spinner"></div>
+      Loading…
+    </div>
+  </div>
+
+  <script>
+    // ── Config ────────────────────────────────────────────────────────────────
+    var CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRoY8xtSRBJqQxLHCoxmKBSbsracjYj_BCcrnE5EwkiQfvUaOm5d7OYxhEzEoP_Cfwes7U8koQOXY-r/pub?gid=909718680&single=true&output=csv';
+    var REFRESH_MS = 5 * 60 * 1000; // 5 minutes
+
+    // Today sheet column order (A–G):
+    // 0: Date | 1: Energy | 2: Sleep | 3: Day Type | 4: Priority 1 | 5: Priority 2 | 6: Priority 3
+
+    // ── CSV parser ────────────────────────────────────────────────────────────
+    function parseCSV(text) {
+      var rows = [];
+      var lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim().split('\n');
+      for (var i = 0; i < lines.length; i++) {
+        var cols = [], cur = '', inQ = false;
+        var line = lines[i];
+        for (var j = 0; j < line.length; j++) {
+          var ch = line[j];
+          if (ch === '"') {
+            if (inQ && line[j + 1] === '"') { cur += '"'; j++; }
+            else { inQ = !inQ; }
+          } else if (ch === ',' && !inQ) {
+            cols.push(cur.trim()); cur = '';
+          } else {
+            cur += ch;
+          }
+        }
+        cols.push(cur.trim());
+        rows.push(cols);
+      }
+      return rows;
+    }
+
+    // ── Score colouring ───────────────────────────────────────────────────────
+    // Works with both numeric (1–5) and text values
+    function scoreClass(val) {
+      if (!val || val === '—') return '';
+      var n = parseInt(val, 10);
+      if (isNaN(n)) return '';
+      if (n >= 4) return 'good';
+      if (n === 3) return 'mid';
+      return 'low';
+    }
+
+    // ── Staleness check ───────────────────────────────────────────────────────
+    function isToday(dateStr) {
+      if (!dateStr || dateStr === '—') return false;
+      var now = new Date();
+      var dd = String(now.getDate()).padStart(2, '0');
+      var mm = String(now.getMonth() + 1).padStart(2, '0');
+      var todayStr = dd + '/' + mm + '/' + now.getFullYear();
+      // handle both d/M/yyyy and dd/MM/yyyy
+      var parts = dateStr.split('/');
+      if (parts.length === 3) {
+        var canonical = parts[0].padStart(2,'0') + '/' + parts[1].padStart(2,'0') + '/' + parts[2];
+        return canonical === todayStr;
+      }
+      return false;
+    }
+
+    // ── Render ────────────────────────────────────────────────────────────────
+    function render(rows, lastLoaded) {
+      // rows[0] = header, rows[1] = data (or absent if Today sheet is empty)
+      var dataRow  = rows.length > 1 ? rows[1] : null;
+
+      var date    = dataRow ? (dataRow[0] || '—') : '—';
+      var energy  = dataRow ? (dataRow[1] || '—') : '—';
+      var sleep   = dataRow ? (dataRow[2] || '—') : '—';
+      var dayType = dataRow ? (dataRow[3] || '—') : '—';
+      var p1      = dataRow ? (dataRow[4] || '—') : '—';
+      var p2      = dataRow ? (dataRow[5] || '—') : '—';
+      var p3      = dataRow ? (dataRow[6] || '—') : '—';
+
+      // Fallback display date to today if sheet is empty
+      if (date === '—') {
+        var now = new Date();
+        date = String(now.getDate()).padStart(2,'0') + '/'
+             + String(now.getMonth()+1).padStart(2,'0') + '/'
+             + now.getFullYear();
+      }
+
+      var staleTag = !isToday(dataRow ? dataRow[0] : '—')
+        ? '<span class="stale-notice">yesterday</span>'
+        : '';
+
+      var eClass = scoreClass(energy);
+      var sClass = scoreClass(sleep);
+
+      function priorityCard(num, text) {
+        var isEmpty = !text || text === '—';
+        return '<div class="priority' + (isEmpty ? ' empty-card' : '') + '">'
+          + '<div class="priority-num">Priority ' + num + '</div>'
+          + '<div class="priority-text' + (isEmpty ? ' empty' : '') + '">'
+          + (isEmpty ? 'Not set' : text)
+          + '</div></div>';
+      }
+
+      var html = '<div class="date-label">Today\'s focus</div>'
+        + '<h1>' + date + staleTag + '</h1>'
+        + '<div class="chips">'
+        + '<div class="chip"><div class="chip-label">Energy</div>'
+        + '<div class="chip-val ' + eClass + '">' + energy + '</div></div>'
+        + '<div class="chip"><div class="chip-label">Sleep</div>'
+        + '<div class="chip-val ' + sClass + '">' + sleep + '</div></div>'
+        + '<div class="chip"><div class="chip-label">Day</div>'
+        + '<div class="chip-val">' + dayType + '</div></div>'
+        + '</div>'
+        + '<div class="section-label">Priorities</div>'
+        + priorityCard(1, p1)
+        + priorityCard(2, p2)
+        + priorityCard(3, p3)
+        + '<div class="footer">'
+        + 'Updated ' + lastLoaded + ' · Refreshes every 5 min<br>'
+        + '<a href="javascript:location.reload()">Tap to refresh now</a>'
+        + '</div>';
+
+      document.getElementById('app').innerHTML = html;
+    }
+
+    function renderError(msg) {
+      document.getElementById('app').innerHTML =
+        '<div class="date-label">Today\'s focus</div>'
+        + '<div class="error-state">'
+        + '<div class="error-title">Could not load data</div>'
+        + '<div class="error-detail">' + msg + '<br><br>'
+        + 'This usually means the Google Sheet isn\'t published yet, or there\'s no data for today. '
+        + 'Try submitting the morning form first.</div>'
+        + '</div>'
+        + '<div class="footer" style="margin-top:16px">'
+        + '<a href="javascript:location.reload()">Tap to retry</a>'
+        + '</div>';
+    }
+
+    // ── Fetch ─────────────────────────────────────────────────────────────────
+    function load() {
+      // Cache-buster ensures Safari doesn't serve a stale response
+      var url = CSV_URL + '&nocache=' + Date.now();
+      fetch(url, { cache: 'no-store' })
+        .then(function(r) {
+          if (!r.ok) throw new Error('Server returned ' + r.status);
+          return r.text();
+        })
+        .then(function(text) {
+          if (!text || text.trim() === '') throw new Error('Sheet is empty');
+          var rows      = parseCSV(text);
+          var now       = new Date();
+          var timeStr   = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          render(rows, timeStr);
+        })
+        .catch(function(err) {
+          // Only overwrite with error on first load; on refresh failures keep existing content
+          if (document.querySelector('.loading-state')) {
+            renderError(err.message);
+          } else {
+            // Silently update the footer timestamp on failure
+            var footer = document.querySelector('.footer');
+            if (footer) footer.innerHTML = 'Refresh failed · <a href="javascript:location.reload()">Tap to retry</a>';
+          }
+        });
+    }
+
+    load();
+    setInterval(load, REFRESH_MS);
+  </script>
+</body>
+</html>
